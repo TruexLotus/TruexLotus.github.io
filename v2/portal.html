@@ -35,6 +35,7 @@ a{color:var(--red)}
 .kpi{background:var(--ice);border-radius:12px;padding:10px}.kpi b{display:block;font-size:22px}.kpi span{font-size:12px;color:var(--muted)}
 .step{display:flex;gap:12px;align-items:flex-start;margin-top:12px}
 .dot{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.pcard{border:1px solid var(--ice-line);border-radius:14px;padding:12px 14px;margin-top:10px;background:#fff}.pcard .step{margin-top:0}.pcard .acts{display:flex;gap:8px;margin-top:10px}.pcard .acts .btn{flex:1}
 .dot.ok{background:var(--green);color:#fff}.dot.wait{border:2px solid var(--amber)}.dot.skip{background:var(--amber-bg);border:2px solid var(--amber)}.dot.none{border:2px solid var(--line)}
 .list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .li{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #E6EDF5}
@@ -195,28 +196,36 @@ async function loadHome(){
 }
 
 function renderHome(){
-  const h = HOME, w = h.week, p = w.plan, rt = h.reportTarget;
-  let planLine;
-  if(!p) planLine = `<div class="step"><div class="dot wait"></div><div><div class="h">เลือกวันเดิน หรือขอข้าม</div><div class="mut" style="color:var(--amber)">ภายใน พฤหัสบดี ${thDate(addK(w.mon,3))} 18:00</div></div></div>`;
-  else if(p.type === 'skip') planLine = `<div class="step"><div class="dot skip"></div><div><div class="h">ขอข้ามสัปดาห์นี้</div><div class="mut">${esc(p.reason)}${p.note ? ' · ' + esc(p.note) : ''}</div></div></div>`;
-  else planLine = `<div class="step"><div class="dot ok">${ICON.ok}</div><div><div class="h">นัดเดิน ${thDay(p.walkDate)}</div><div class="mut">${p.branches.map(esc).join(' · ')}</div></div></div>`;
-  // ยอด: โชว์เมื่อถึงวันเดินแล้ว
-  let repLine = '', needRep = false, repDone = false;
-  if(rt.planned){
-    needRep = true; repDone = !!rt.report;
-    repLine = repDone ? `<div class="step"><div class="dot ok">${ICON.ok}</div><div><div class="h">กรอกยอดแล้ว · ปิดทรู ${rt.report.trueClosed}</div><div class="mut">แก้ได้ถึง ${thDay(addK(rt.date,1))}</div></div></div>`
-                      : `<div class="step"><div class="dot wait"></div><div><div class="h">กรอกยอดวันเดิน ${thDay(rt.date)}</div><div class="mut" style="color:var(--amber)">กรอกได้ถึง ${thDay(addK(rt.date,1))}</div></div></div>`;
-  }else if(p && p.type === 'walk' && w.report){
-    repLine = `<div class="step"><div class="dot ok">${ICON.ok}</div><div><div class="h">กรอกยอดแล้ว · ปิดทรู ${w.report.trueClosed}</div></div></div>`;
-  }
-  const done = (p ? 1 : 0) + (repDone ? 1 : 0), total = 1 + (needRep ? 1 : 0);
+  const h = HOME, w = h.week, rt = h.reportTarget;
+  // รองรับ backend เก่า (มีแค่ plan เดียว)
+  const plans = w.plans || (w.plan ? [Object.assign({}, w.plan, { report: w.report, open: rt.planned && w.plan.walkDate === rt.date })] : []);
+  const walks = plans.filter(p => p.type === 'walk'), skip = plans.find(p => p.type === 'skip');
+  // การ์ดแผนเดิน 1 ใบต่อ 1 วันเดิน
+  const planCard = p => {
+    if(p.type === 'skip') return `<div class="pcard"><div class="step"><div class="dot skip"></div><div><div class="h">ขอข้ามสัปดาห์นี้</div><div class="mut">${esc(p.reason)}${p.note ? ' · ' + esc(p.note) : ''}</div></div></div></div>`;
+    const br = `<div class="mut">${p.branches.map(esc).join(' · ')}</div>`;
+    if(p.report) return `<div class="pcard"><div class="step"><div class="dot ok">${ICON.ok}</div><div><div class="h">เดิน ${thDay(p.walkDate)} · ปิดทรู ${p.report.trueClosed}</div>${br}</div></div>
+      ${p.open ? `<div class="acts"><button class="btn ghost sm" onclick="renderReport('${p.walkDate}')">แก้ยอด (ได้ถึง ${thDay(addK(p.walkDate,1))})</button></div>` : ''}</div>`;
+    if(p.open) return `<div class="pcard" style="border-color:var(--amber)"><div class="step"><div class="dot wait"></div><div><div class="h">กรอกยอดวันเดิน ${thDay(p.walkDate)}</div>${br}<div class="mut" style="color:var(--amber)">กรอกได้ถึง ${thDay(addK(p.walkDate,1))}</div></div></div>
+      <div class="acts"><button class="btn sm" onclick="renderReport('${p.walkDate}')">กรอกยอด</button></div></div>`;
+    if(p.walkDate > h.today) return `<div class="pcard"><div class="step"><div class="dot ok">${ICON.ok}</div><div><div class="h">นัดเดิน ${thDay(p.walkDate)}</div>${br}</div></div>
+      <div class="acts"><button class="btn ghost sm" onclick="renderPlan('', '${p.walkDate}')">แก้ไข / ลบแผนนี้</button></div></div>`;
+    return `<div class="pcard"><div class="step"><div class="dot wait"></div><div><div class="h">เดิน ${thDay(p.walkDate)} · ยังไม่กรอกยอด</div>${br}</div></div></div>`;
+  };
+  const planLine = plans.length ? plans.map(planCard).join('')
+    : `<div class="step"><div class="dot wait"></div><div><div class="h">เลือกวันเดิน หรือขอข้าม</div><div class="mut" style="color:var(--amber)">ภายใน พฤหัสบดี ${thDate(addK(w.mon,3))} 18:00</div></div></div>`;
+  const addBtn = skip ? '' : `<button class="btn ghost sm" style="margin-top:10px" onclick="renderPlan()">+ ${walks.length ? 'เพิ่มวันเดินอีกวัน' : 'กดแผนเดิน'}</button>`;
+  const dueWalks = walks.filter(p => p.walkDate <= h.today);
+  const done = (plans.length ? 1 : 0) + dueWalks.filter(p => p.report).length, total = 1 + dueWalks.length;
+  const repLine = '';
   const bl = h.backlog || [];
   const backCard = bl.length ? `<div class="card" style="background:var(--amber-bg)">
       <div class="h" style="color:var(--amber)">ลืมกรอกยอด ${bl.length} วันเดิน</div>
       <div class="mut" style="margin:4px 0 10px">กรอกย้อนหลังได้เลย</div>
       <div style="display:grid;gap:8px">${bl.map(d => `<button class="btn ghost sm" onclick="renderReport('${d}', true)">กรอกยอดย้อนหลัง · เดิน${thDay(d)}</button>`).join('')}</div>
     </div>` : '';
-  const np = h.nextWeek.plan;
+  const nps = h.nextWeek.plans || (h.nextWeek.plan ? [h.nextWeek.plan] : []);
+  const npText = !nps.length ? '' : nps[0].type === 'skip' ? 'ขอข้าม' : 'นัดเดิน ' + nps.filter(p => p.type === 'walk').map(p => thDay(p.walkDate)).join(', ');
   $app.innerHTML = `
   <div class="hdr">
     <div class="sm">สวัสดี</div><div class="lg">${esc(h.user.name)}</div>
@@ -226,8 +235,8 @@ function renderHome(){
     <div class="card">
       <div class="row"><div class="h">สัปดาห์นี้ · ${weekLabel(w.mon)}</div>
         <span class="st ${done === total ? 'green' : 'amber'}">${done} / ${total} เสร็จ</span></div>
-      ${planLine}${repLine}
-      ${np ? `<div class="mut" style="margin-top:12px">สัปดาห์หน้า: ${np.type === 'skip' ? 'ขอข้าม' : 'นัดเดิน ' + thDay(np.walkDate)}</div>` : ''}
+      ${planLine}${repLine}${addBtn}
+      ${npText ? `<div class="mut" style="margin-top:12px">สัปดาห์หน้า: ${npText}</div>` : ''}
     </div>
     ${backCard}
     <div class="grid3">
@@ -261,27 +270,36 @@ function bar(title, sub, warn){
 }
 
 // ---------- แผนเดิน / ขอข้าม ----------
-function renderPlan(which){
+function renderPlan(which, editDate){
   const h = HOME;
   const W = which === 'next' ? h.nextWeek : h.week;
-  const p = W.plan || {};
-  let mode = p.type === 'skip' ? 'skip' : 'walk';
-  let day = p.type === 'walk' && p.walkDate >= h.today ? p.walkDate : '';
-  const picked = new Set(p.type === 'walk' ? p.branches : h.branches.map(b => b.name));
-  let reason = p.reason || '';
+  // เดินได้หลายวันต่อสัปดาห์: 1 แผน = 1 วัน · กดวันที่มีแผนแล้ว = แก้แผนวันนั้น
+  const plans = W.plans || (W.plan ? [W.plan] : []);
+  const walkOf = d => plans.find(x => x.type === 'walk' && x.walkDate === d);
+  const sk = plans.find(x => x.type === 'skip') || {};
+  const hasWalk = plans.some(x => x.type === 'walk');
+  let mode = sk.type === 'skip' ? 'skip' : 'walk';
+  let day = editDate && walkOf(editDate) ? editDate : '';
+  let picked = new Set(day ? walkOf(day).branches : h.branches.map(b => b.name));
+  let reason = sk.reason || '';
+  const p = sk;
   const draw = () => {
     const note = document.getElementById('note') ? document.getElementById('note').value : (p.type === 'skip' ? p.note : '');
-    $app.innerHTML = bar('แผนเดิน', 'เดินสัปดาห์ละ 1 วัน · เลือกวันที่สะดวก', false) + `
+    const ex = day ? walkOf(day) : null;
+    $app.innerHTML = bar('แผนเดิน', 'เลือกวัน + สาขา แล้วกดส่ง · เดินหลายวันให้กดเพิ่มทีละวัน', false) + `
     <div class="wrap">
       <div class="seg"><button class="${which!=='next'?'on':''}" data-w="this">สัปดาห์นี้ · ${weekLabel(h.week.mon)}</button><button class="${which==='next'?'on':''}" data-w="next">สัปดาห์หน้า</button></div>
       <div class="seg"><button class="${mode==='walk'?'on':''}" data-m="walk">เดิน</button><button class="${mode==='skip'?'on':''}" data-m="skip">ขอข้าม</button></div>
       ${mode === 'walk' ? `
         <div class="h">วันที่จะเดิน</div>
         <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">
-          ${W.days.map(d => { const past = d < h.today, on = d === day; const dd = dkey(d);
-            return `<button data-d="${d}" ${past ? 'disabled' : ''} style="border-radius:12px;padding:8px 0;border:1.5px solid ${on ? 'var(--navy)' : 'var(--ice-line)'};background:${on ? 'var(--navy)' : past ? 'var(--grey-bg)' : '#fff'};color:${on ? '#fff' : past ? '#A0AABB' : 'var(--navy)'};cursor:${past?'default':'pointer'}">
-              <div style="font-size:12px">${TH_DAY_S[dd.getDay()]}</div><div style="font-size:17px;font-weight:600">${dd.getDate()}</div></button>`; }).join('')}
+          ${W.days.map(d => { const past = d < h.today, on = d === day, has = !!walkOf(d); const dd = dkey(d);
+            return `<button data-d="${d}" ${past ? 'disabled' : ''} style="position:relative;border-radius:12px;padding:8px 0;border:1.5px solid ${on ? 'var(--navy)' : has ? 'var(--green)' : 'var(--ice-line)'};background:${on ? 'var(--navy)' : past ? 'var(--grey-bg)' : '#fff'};color:${on ? '#fff' : past ? '#A0AABB' : 'var(--navy)'};cursor:${past?'default':'pointer'}">
+              <div style="font-size:12px">${TH_DAY_S[dd.getDay()]}</div><div style="font-size:17px;font-weight:600">${dd.getDate()}</div>
+              ${has ? `<div style="position:absolute;top:4px;right:5px;width:7px;height:7px;border-radius:50%;background:${on ? '#fff' : 'var(--green)'}"></div>` : ''}</button>`; }).join('')}
         </div>
+        ${hasWalk ? `<div class="mut" style="margin-top:-4px">● วันที่มีแผนแล้ว: ${plans.filter(x => x.type === 'walk').map(x => thDay(x.walkDate)).join(', ')} · กดวันนั้นเพื่อแก้ไข หรือกดวันใหม่เพื่อเพิ่มแผน</div>` : ''}
+        ${ex ? `<div class="msg" style="background:var(--ice);color:var(--navy)">กำลังแก้แผน ${thDay(day)} ${ex.walkDate >= h.today ? '· <a href="#" id="del" style="color:var(--red);font-weight:600">ลบแผนวันนี้</a>' : ''}</div>` : ''}
         <div class="h">สาขาที่จะเดิน (เลือกได้หลายสาขา)</div>
         <div class="list">
           ${h.branches.map((b,i) => `<label class="li"><input type="checkbox" class="chk" data-i="${i}" ${picked.has(b.name)?'checked':''}>
@@ -290,6 +308,7 @@ function renderPlan(which){
           <button class="li" onclick="renderBranch()" style="width:100%;background:none;border:none;color:var(--red);font-size:15px;font-weight:600;cursor:pointer;text-align:left">
             <span style="width:22px;height:22px;border-radius:6px;border:1.5px dashed var(--red);display:flex;align-items:center;justify-content:center">+</span>ลงทะเบียนสาขาใหม่</button>
         </div>` : `
+        ${hasWalk ? `<div class="msg" style="background:var(--amber-bg);color:var(--amber)">สัปดาห์นี้มีแผนเดินอยู่แล้ว ถ้าจะขอข้าม ให้ลบแผนเดินทุกวันก่อน</div>` : ''}
         <div class="h">เหตุผลที่ไม่เดิน${which==='next' ? 'สัปดาห์หน้า' : 'สัปดาห์นี้'}</div>
         <div class="pills">${h.skipReasons.map(x => `<button class="pill ${reason===x?'on':''}" data-r="${esc(x)}">${esc(x)}</button>`).join('')}</div>
         <div><label class="f mut" for="note" style="font-weight:400">รายละเอียดเพิ่มเติม${reason==='อื่นๆ' ? '' : ' (ไม่บังคับ)'}</label>
@@ -298,11 +317,20 @@ function renderPlan(which){
     </div>
     <div class="foot"><button class="btn" id="save"></button></div>`;
     const label = () => { document.getElementById('save').textContent = mode === 'walk'
-      ? (day ? 'ส่งแผน · ' + thDay(day) + ' · ' + picked.size + ' สาขา' : 'เลือกวันที่จะเดิน') : 'ส่งคำขอข้าม'; };
+      ? (day ? (ex ? 'บันทึกแผน · ' : 'ส่งแผน · ') + thDay(day) + ' · ' + picked.size + ' สาขา' : 'เลือกวันที่จะเดิน') : 'ส่งคำขอข้าม'; };
     label();
+    if(mode === 'skip' && hasWalk) document.getElementById('save').disabled = true;
+    const del = document.getElementById('del');
+    if(del) del.onclick = async (e) => {
+      e.preventDefault();
+      if(!confirm('ลบแผนเดิน ' + thDay(day) + ' ?')) return;
+      try{ await api('p_savePlan', { weekOf:W.mon, type:'delete', walkDate:day }); toast('ลบแผนแล้ว'); loadHome(); }
+      catch(err){ document.getElementById('m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+    };
     document.querySelectorAll('[data-w]').forEach(b => b.onclick = () => renderPlan(b.dataset.w === 'next' ? 'next' : ''));
+    const pickDay = d => { day = d; const x = walkOf(d); picked = new Set(x ? x.branches : h.branches.map(b => b.name)); draw(); };
     document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
-    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { day = b.dataset.d; draw(); });
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => pickDay(b.dataset.d));
     document.querySelectorAll('.chk').forEach(c => c.onchange = () => { const n = h.branches[c.dataset.i].name; c.checked ? picked.add(n) : picked.delete(n); label(); });
     document.querySelectorAll('.pill').forEach(b => b.onclick = () => { reason = b.dataset.r; draw(); });
     document.getElementById('save').onclick = async (ev) => {
@@ -311,7 +339,7 @@ function renderPlan(which){
       try{
         await api('p_savePlan', mode === 'walk' ? { weekOf:W.mon, type:'walk', walkDate:day, branches:[...picked] }
                                                 : { weekOf:W.mon, type:'skip', reason, note: document.getElementById('note').value });
-        toast(mode === 'walk' ? 'ส่งแผนเดินแล้ว' : 'ส่งคำขอข้ามแล้ว'); loadHome();
+        toast(mode === 'walk' ? 'ส่งแผนเดิน ' + thDay(day) + ' แล้ว' : 'ส่งคำขอข้ามแล้ว'); loadHome();
       }catch(e){ ev.target.disabled = false; document.getElementById('m').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
     };
   };
@@ -320,7 +348,10 @@ function renderPlan(which){
 
 // ---------- กรอกยอด ----------
 function renderReport(pickDate, back){
-  const h = HOME, rt = h.reportTarget, bl = h.backlog || [];
+  const h = HOME, bl = h.backlog || [];
+  let rt = h.reportTarget;
+  const ow = (h.openWalks || []).find(x => x.date === pickDate);
+  if(!back && ow) rt = { planned: true, date: ow.date, report: ow.report };  // เดินหลายวัน: กรอกยอดของวันที่เลือก
   let date = back ? pickDate : rt.planned ? rt.date : (pickDate || '');
   if(!back && !rt.planned && !date){
     // ไม่มีแผนเดินที่อยู่ในช่วงกรอก ให้เลือกว่าเดินวันนี้หรือเมื่อวาน
